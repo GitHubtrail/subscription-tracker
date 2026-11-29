@@ -9,7 +9,7 @@ from urllib.parse import quote
 from datetime import date
 from pathlib import Path
 
-from .detect import CardFees, Loan, Possible, Subscription
+from .detect import CardFees, Coverage, Loan, Possible, Subscription
 
 
 def _money(x: float) -> str:
@@ -27,8 +27,17 @@ def totals(subs: list[Subscription]) -> tuple[float, float]:
 
 def text_report(subs: list[Subscription], possible: list[Possible], problems: list[str],
                 fees: list[CardFees] | None = None, overlaps: list[str] | None = None,
-                loans: list[Loan] | None = None, moves: list[str] | None = None) -> str:
+                loans: list[Loan] | None = None, moves: list[str] | None = None,
+                coverage: list[Coverage] | None = None) -> str:
     lines = []
+    if coverage:
+        files = {f for c in coverage for f in c.files}
+        lines.append(f"Read {len(files)} files with charges from {_d(min(c.first for c in coverage))} "
+                     f"to {_d(max(c.last for c in coverage))}.")
+        for c in coverage:
+            lines.append(f"  {c.card[:36]:<36} {_d(c.first):>13} to {_d(c.last):<13} "
+                         f"{len(c.files)} file{'s' if len(c.files) > 1 else ''}")
+        lines.append("")
     for p in problems:
         lines.append(f"! {p}")
     plans = [s for s in subs if s.is_plan]
@@ -203,8 +212,19 @@ SORT_JS = """<script>
 
 def html_report(subs, possible, problems, today: date, fees: list[CardFees] | None = None,
                 overlaps: list[str] | None = None, loans: list[Loan] | None = None,
-                moves: list[str] | None = None) -> str:
+                moves: list[str] | None = None, coverage: list[Coverage] | None = None) -> str:
     e = html.escape
+    coverage = coverage or []
+    all_files = {f for c in coverage for f in c.files}
+    read_line = (f" Charges from {_d(min(c.first for c in coverage))} to {_d(max(c.last for c in coverage))}, "
+                 f"from {len(all_files)} files." if coverage else "")
+    coverage_rows = "".join(
+        f"<tr><td class='name'>{e(c.card)}</td><td class='date'>{_d(c.first)}</td>"
+        f"<td class='date{' soon' if (today - c.data_end).days > 45 else ''}'>{_d(c.last)}</td>"
+        f"<td><details><summary>{len(c.files)} file{'s' if len(c.files) > 1 else ''}</summary><ul>"
+        + "".join(f"<li>{e(f)}</li>" for f in c.files) + "</ul></details></td></tr>"
+        for c in coverage
+    )
     # The whole list rides along inside the page, so the Download button
     # works from the saved file with no internet and no server.
     csv_href = _csv_href(subs, possible)
@@ -365,7 +385,7 @@ details summary {{ cursor:pointer; color:var(--accent); white-space:nowrap; }} d
 <body><main>
 <div class="top"><h1>My Subscriptions</h1>
 <a class="download" href="{csv_href}" download="{csv_name}">Download list (Excel)</a></div>
-<p class="sub">From your credit card files, updated {_d(today)}. Renewals due within a week are highlighted.</p>
+<p class="sub">From your credit card files, updated {_d(today)}.{read_line} Renewals due within a week are highlighted.</p>
 {problem_html}
 <div class="totals">
   <div class="tile"><b>{_money(monthly)}</b><span>per month</span></div>
@@ -401,5 +421,7 @@ details summary {{ cursor:pointer; color:var(--accent); white-space:nowrap; }} d
          ["Loan", "Monthly payment", "Next payment (estimate)", "Interest per month", "History"], loan_rows)}
 {section("Interest and fees", "Charged by the card itself. Not counted in the subscription totals.",
          ["Card", "Last 12 months", "Per month", "Charges"], fee_rows)}
+{section("Files read", "Each card's first and last charge in the files that were read. A last charge long ago is highlighted: add a newer download for that card.",
+         ["Card", "First charge", "Last charge", "Files"], coverage_rows)}
 </main>{SORT_JS}</body></html>
 """

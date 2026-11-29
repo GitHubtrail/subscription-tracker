@@ -11,7 +11,9 @@ It needs only Python 3.10 or newer. There is nothing to install.
 
 1. Download CSV exports from each credit card website and put them in the
    `data` folder. Any number of files, any years, any cards. Keep the names
-   the bank gave them; there's no need to rename anything.
+   the bank gave them; there's no need to rename anything. Subfolders
+   such as `data/2026` are read too. Excel (.xlsx) and PDF files are not:
+   the report lists any it skipped.
 2. Run:
 
    ```
@@ -88,6 +90,9 @@ Your CSV files, `report.html`, `report.csv` and `overrides.json` are listed in
   the monthly payment, next payment and interest. Kept out of the totals.
 - **Interest and fees**: interest and card fees per card over the latest 12
   months.
+- **Files read**: for each card, the first and last charge found and which
+  files they came from. If a card's last charge is old, a newer download
+  for that card is missing from `data`.
 
 A charge counts as a subscription when the same merchant charges the same
 card a steady price at a regular interval (weekly up to yearly). It takes at

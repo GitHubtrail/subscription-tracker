@@ -391,10 +391,33 @@ def _name_from_words(path: Path, issuer: str, card_names: dict) -> str:
     return hits.pop() if len(hits) == 1 else ""
 
 
+def _data_files(folder: Path) -> list[Path]:
+    """Every file in the folder and its subfolders ("data/2026/..." too),
+    leaving out hidden files and this note."""
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.rglob("*") if p.is_file()
+                  and not any(part.startswith((".", "~$")) for part in p.relative_to(folder).parts)
+                  and p.name.lower() != "readme.md")
+
+
 def _csv_files(folder: Path) -> list[Path]:
     # Chase on a Mac saves .CSV, so don't rely on the case of the extension.
-    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".csv") \
-        if folder.is_dir() else []
+    return [p for p in _data_files(folder) if p.suffix.lower() == ".csv"]
+
+
+def skipped_files(folder: Path) -> list[str]:
+    """A note on files in the data folder that aren't CSV, such as an Excel
+    copy of a download or a PDF statement, since those are not read."""
+    others = [p for p in _data_files(folder) if p.suffix.lower() != ".csv"]
+    if not others:
+        return []
+    shown = ", ".join(str(p.relative_to(folder)) for p in others[:5]) + (
+        f" and {len(others) - 5} more" if len(others) > 5 else "")
+    return [f"{len(others)} file{'s' if len(others) > 1 else ''} in the data folder "
+            f"{'are' if len(others) > 1 else 'is'} not CSV and {'were' if len(others) > 1 else 'was'} skipped: "
+            f"{shown}. Download those statements as CSV (PDFs from Synchrony can be converted "
+            "with tools/synchrony_pdf_to_csv.py)."]
 
 
 def read_folder(folder: Path, formats: dict | None = None,
@@ -410,7 +433,10 @@ def read_folder(folder: Path, formats: dict | None = None,
     read: list[tuple[Path, list[Transaction], str, bool]] = []
     for path in _csv_files(folder):
         try:
-            read.append((path, *_read(path, formats, card_names, files)))
+            txns, issuer, ok = _read(path, formats, card_names, files)
+            for t in txns:  # files in subfolders can share a name
+                t.source = str(path.relative_to(folder))
+            read.append((path, txns, issuer, ok))
         except Exception as exc:  # one bad file shouldn't hide the rest
             problems.append(str(exc))
 
