@@ -454,6 +454,28 @@ def _data_end_by_card(card_files: dict[str, set], file_end: dict[str, date]) -> 
     return {c: max(file_end[f] for f in files) for cards, files in accounts for c in cards}
 
 
+@dataclass
+class Coverage:
+    """What was read for one card: the first and last charge and the files."""
+    card: str
+    first: date
+    last: date
+    files: list[str]
+    data_end: date  # how far the files run, counting other cards on the same account
+
+
+def card_coverage(transactions: list[Transaction]) -> list[Coverage]:
+    by_card: dict[str, list[Transaction]] = defaultdict(list)
+    file_end: dict[str, date] = {}
+    for t in transactions:
+        by_card[t.card].append(t)
+        file_end[t.source] = max(file_end.get(t.source, t.date), t.date)
+    ends = _data_end_by_card({c: {t.source for t in rows} for c, rows in by_card.items()}, file_end)
+    return [Coverage(card, min(t.date for t in rows), max(t.date for t in rows),
+                     sorted({t.source for t in rows}), ends[card])
+            for card, rows in sorted(by_card.items())]
+
+
 def stale_cards(transactions: list[Transaction], today: date, days: int = 45) -> list[str]:
     """Cards whose files stop well before today, so newer exports are missing."""
     file_end: dict[str, date] = {}
@@ -462,8 +484,13 @@ def stale_cards(transactions: list[Transaction], today: date, days: int = 45) ->
         file_end[t.source] = max(file_end.get(t.source, t.date), t.date)
         card_files[t.card].add(t.source)
     ends = _data_end_by_card(card_files, file_end)
-    return [f"{card}: the files only go up to {_d(end)}. Download newer statements to see what's current."
-            for card, end in sorted(ends.items()) if (today - end).days > days]
+    notes = []
+    for card, end in sorted(ends.items()):
+        if (today - end).days > days:
+            newest = max(card_files[card], key=lambda f: file_end[f])
+            notes.append(f"{card}: the newest charge in its files is {_d(end)} (in {newest}). "
+                         "Add a newer download for this card to the data folder to see what's current.")
+    return notes
 
 
 def _split_by_day(charges: list[Transaction]) -> list[list[Transaction]]:

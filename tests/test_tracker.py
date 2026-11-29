@@ -453,6 +453,28 @@ class DownloadNameTests(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertTrue(notes[0].startswith("Chase x1111:"))
 
+    def test_files_in_subfolders_are_read_and_others_noted(self):
+        from subtracker.parse import skipped_files
+        from subtracker.detect import card_coverage
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "2026").mkdir()
+            Path(d, "2026", "activity (15).csv").write_text(self.AMEX_WITH_ACCOUNT)
+            Path(d, "2026", "statement.xlsx").write_bytes(b"x")
+            rows, problems = read_folder(Path(d))
+            notes = skipped_files(Path(d))
+        self.assertEqual({t.source for t in rows}, {str(Path("2026", "activity (15).csv"))})
+        self.assertEqual(len(notes), 1)
+        self.assertIn("statement.xlsx", notes[0])
+        cov = card_coverage(rows)
+        self.assertEqual((cov[0].first, cov[0].last), (date(2026, 1, 5), date(2026, 1, 12)))
+
+    def test_out_of_date_note_names_the_newest_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "Chase1111_Activity_2025.CSV").write_text((FIXTURES / "chase-freedom.csv").read_text())
+            rows, _ = read_folder(Path(d))
+        notes = stale_cards(rows, date(2027, 6, 1))
+        self.assertIn("(in Chase1111_Activity_2025.CSV)", notes[0])
+
     def test_report_files_are_utf8(self):
         import tracker
         with tempfile.TemporaryDirectory() as d:
